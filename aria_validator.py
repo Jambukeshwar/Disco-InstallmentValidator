@@ -81,6 +81,20 @@ def child_api(child_plan1_name):
     return string_val
 
 
+def _nso_order_state(order: dict) -> str:
+    """Classify an Aria order by status_label.
+    'cancelled' -> NSO cancelled, order ignored (its items are not fetched).
+    'live'      -> Held / Billed / Filled, NSO exists and can match.
+    'other'     -> any other label, treated as no NSO.
+    """
+    status = str(order.get("status_label", "") or "").strip().lower()
+    if "cancel" in status:
+        return "cancelled"
+    if any(k in status for k in ("held", "billed", "filled")):
+        return "live"
+    return "other"
+
+
 def nsodetails(child_plan1_name, user_id, string_details, msisdn):
     fields = string_details.split('|')
     InstallmentID = fields[5]
@@ -111,6 +125,10 @@ def nsodetails(child_plan1_name, user_id, string_details, msisdn):
         for order in orders:
             if NSOExist == 'Yes':
                 break
+            if _nso_order_state(order) != 'live':
+                # Cancelled / unknown orders cannot be the NSO: skip without fetching items,
+                # and keep searching the remaining orders.
+                continue
             orgOrderNo = order.get('order_no', 'N/A')
             Amounts = order.get("amount", "")
 
